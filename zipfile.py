@@ -1243,7 +1243,8 @@ class ZipFile:
     _windows_illegal_name_trans_table = None
 
     def __init__(self, file, mode="r", compression=ZIP_STORED, allowZip64=True,
-                 compresslevel=None, *, strict_timestamps=True, metadata_encoding=None):
+                 compresslevel=None, *, strict_timestamps=True, metadata_encoding=None,
+                 is_adobe=False):
         """Open the ZIP file with mode read 'r', write 'w', exclusive create 'x',
         or append 'a'."""
         if mode not in ('r', 'w', 'x', 'a'):
@@ -1263,6 +1264,7 @@ class ZipFile:
         self._comment = b''
         self._strict_timestamps = strict_timestamps
         self.metadata_encoding = metadata_encoding
+        self.is_adobe = is_adobe
 
         # Check that we don't try to write with nonconforming codecs
         if self.metadata_encoding and mode != 'r':
@@ -1373,8 +1375,10 @@ class ZipFile:
         offset_cd = endrec[_ECD_OFFSET]         # offset of central directory
         self._comment = endrec[_ECD_COMMENT]    # archive comment
 
+
+
         # "concat" is zero, unless zip was concatenated to another file
-        concat = endrec[_ECD_LOCATION] - size_cd - offset_cd
+        concat = 0 if self.is_adobe else endrec[_ECD_LOCATION] - size_cd - offset_cd
         if endrec[_ECD_SIGNATURE] == stringEndArchive64:
             # If Zip64 extension structures are present, account for them
             concat -= (sizeEndCentDir64 + sizeEndCentDir64Locator)
@@ -1390,7 +1394,10 @@ class ZipFile:
         data = fp.read(size_cd)
         fp = io.BytesIO(data)
         total = 0
-        while total < size_cd:
+        dir_count = 0
+        while total < size_cd and dir_count < endrec[_ECD_ENTRIES_TOTAL]:
+            if self.debug > 2:
+              print( f"reading central dir entry at location { hex(offset_cd + concat + fp.tell()) }")
             centdir = fp.read(sizeCentralDir)
             if len(centdir) != sizeCentralDir:
                 raise BadZipFile("Truncated central directory")
@@ -1436,6 +1443,7 @@ class ZipFile:
 
             if self.debug > 2:
                 print("total", total)
+            dir_count+=1
 
 
     def namelist(self):
